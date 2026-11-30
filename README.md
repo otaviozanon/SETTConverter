@@ -1,8 +1,12 @@
-# SETTConverter
+<div align="center">
+
+# ⚡ SETTConverter
 
 A small Windows file converter: one portable executable, no installer, no background
 process. Conversions run from the Explorer context menu or the command line, and the
 process exits as soon as the file is written.
+
+</div>
 
 ## Features
 
