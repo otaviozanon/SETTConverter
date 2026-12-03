@@ -2,41 +2,108 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [master]
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "app.manifest"
+      - "assets/**"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: true
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   windows:
+    needs: checks
+    if: github.ref == 'refs/heads/master'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # Optional: set RELEASE_TOKEN (PAT) if master is protected.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
-          components: rustfmt, clippy
+
+      - name: Bump version
+        id: version
+        shell: pwsh
+        run: |
+          function ConvertTo-Version([string] $text) {
+            $core = $text.Trim().TrimStart("v").Split("-")[0].Split("+")[0]
+            $parts = $core.Split(".")
+            if ($parts.Count -ne 3) { throw "invalid version: $text" }
+            return @([int]$parts[0], [int]$parts[1], [int]$parts[2])
+          }
+          function Compare-Version($left, $right) {
+            for ($i = 0; $i -lt 3; $i++) {
+              if ($left[$i] -ne $right[$i]) { return $left[$i] - $right[$i] }
+            }
+            return 0
+          }
+
+          $currentText = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $current = ConvertTo-Version $currentText
+          $latestTag = git tag --list "v*" --sort=-v:refname |
+            Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } |
+            Select-Object -First 1
+          $latest = if ($latestTag) { ConvertTo-Version $latestTag } else { @(0, 0, 0) }
+          $comparison = Compare-Version $current $latest
+          $taggedHead = git tag --points-at HEAD | Where-Object { $_ -eq "v$currentText" }
+          # Re-run on an already tagged commit republishes that version instead of bumping.
+          $reuse = ($comparison -gt 0) -or (($comparison -eq 0) -and $taggedHead)
+          $version = if ($reuse) {
+            $currentText
+          } else {
+            "$($latest[0]).$($latest[1]).$($latest[2] + 1)"
+          }
+
+          $cargo = Get-Content Cargo.toml -Raw
+          $cargo = [regex]::Replace($cargo, '(?m)^version = "[^"]+"', "version = `"$version`"", 1)
+          Set-Content Cargo.toml $cargo -NoNewline
+
+          $manifestVersion = $version.Split("-")[0].Split("+")[0]
+          $manifest = Get-Content app.manifest -Raw
+          $manifest = [regex]::Replace(
+            $manifest,
+            '(<assemblyIdentity[^>]*name="SETTConverter"[^>]*version=")\d+\.\d+\.\d+\.\d+(")',
+            '${1}' + $manifestVersion + '.0${2}'
+          )
+          $expected = 'name="SETTConverter"[^>]*version="' + [regex]::Escape($manifestVersion) + '\.0"'
+          if ($manifest -notmatch $expected) { throw "could not update app.manifest version" }
+          Set-Content app.manifest $manifest -NoNewline
+
+          cargo update -p settconverter
+          if ($LASTEXITCODE -ne 0) { throw "cargo update failed" }
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Output "Releasing v$version"
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Lint
-        run: cargo clippy --all-targets --release --locked -- -D warnings
-
-      - name: Test
-        run: cargo test --release --locked
-
       - name: Build
         run: cargo build --release --locked
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $output = (& target/release/SETTConverter.exe version | Out-String).Trim()
+          if ($output -ne "SETTConverter $version") { throw "unexpected version output: '$output'" }
 
       - name: Assemble exe and tools
         shell: pwsh
@@ -89,10 +156,9 @@ jobs:
           path: dist/*
 
       - name: Winget manifest
-        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart("v")
+          $version = "${{ steps.version.outputs.version }}"
           $hash = (Get-FileHash dist/SETTConverter.exe -Algorithm SHA256).Hash.ToLower()
           @"
           PackageIdentifier: OtavioZanon.SETTConverter
@@ -105,7 +171,7 @@ jobs:
           Installers:
           - Architecture: x64
             InstallerType: portable
-            InstallerUrl: https://github.com/otaviozanon/SETTConverter/releases/download/$env:GITHUB_REF_NAME/SETTConverter.exe
+            InstallerUrl: https://github.com/otaviozanon/SETTConverter/releases/download/v$version/SETTConverter.exe
             InstallerSha256: $hash
             Commands:
             - SETTConverter
@@ -113,14 +179,32 @@ jobs:
           ManifestVersion: 1.6.0
           "@ | Set-Content dist/OtavioZanon.SETTConverter.yaml -Encoding utf8
 
+      - name: Commit version bump
+        id: commit
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock app.manifest
+          if (git status --porcelain -- Cargo.toml Cargo.lock app.manifest) {
+            git commit -m "chore(release): v${{ steps.version.outputs.version }} [skip ci]"
+            if ($LASTEXITCODE -ne 0) { throw "git commit failed" }
+            git push origin HEAD:master
+            if ($LASTEXITCODE -ne 0) { throw "git push failed; allow GitHub Actions to write to master or add RELEASE_TOKEN" }
+          }
+          "sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ steps.commit.outputs.sha }}
           files: |
             dist/SETTConverter.exe
             dist/tools-win64.zip
             dist/tools-win64.sha256
             dist/SHA256SUMS
             dist/OtavioZanon.SETTConverter.yaml
+          fail_on_unmatched_files: true
           generate_release_notes: true

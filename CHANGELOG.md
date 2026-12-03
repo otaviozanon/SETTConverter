@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- `SETTConverter update [--check]` and **Check for updates** in the Explorer menu: downloads
+  the latest release, checks its SHA-256 against `SHA256SUMS` and replaces the exe in place.
+  Refuses winget installs and read-only folders.
+- The tools bundle is stamped with the app version (`tools\version.txt`) and downloaded again
+  when it differs. Offline, the previous bundle is still used. The `releases/latest` fallback
+  for the bundle was removed.
+- Batch conversions keep going after a failure and report both failures and written files.
+  Cancel stops the batch.
+- The menu is rewritten when the Windows display language changes; installing it again
+  removes labels left from another language.
+- `is_installed` no longer reports "installed" when the exe path cannot be read.
+- Merged PDF default name follows the language (`juntado` / `merged`).
+- Release workflow runs on every push to `master` that changes code or build files: reuses
+  CI, bumps the patch version, commits `Cargo.toml`/`Cargo.lock`/`app.manifest`, and publishes
+  the exe and tools bundle.
+
 ## 1.3.0
 
 - Settings file now covers image, PDF, video, audio and tool behaviour. New keys:

@@ -8,15 +8,19 @@ use std::path::Path;
 
 use crate::formats::{self, Family};
 
-use commands::{command, group_command};
+use commands::{command, group_command, update_command};
 use registry::{
-    BACKGROUND_KEY, FOLDER_KEY, ROOT, delete_tree, read_string, write_base, write_command,
+    BACKGROUND_KEY, FOLDER_KEY, LANG_VALUE, ROOT, delete_tree, read_string, write_base,
+    write_command, write_last_command,
 };
 
 pub fn install(exe: &Path) -> Result<()> {
     // absolute() instead of canonicalize(): no "\\?\" prefix in the registry command.
     let exe = std::path::absolute(exe)?;
     let exe = exe.to_string_lossy().to_string();
+    let lang = lang_code();
+    // Labels are subkey names: entries from another language or version would linger.
+    uninstall()?;
 
     for (family, extensions) in families() {
         for extension in extensions {
@@ -24,27 +28,57 @@ pub fn install(exe: &Path) -> Result<()> {
                 continue;
             }
             let key = verb_key(extension);
-            write_base(&key, &exe)?;
+            write_base(&key, &exe, lang)?;
             for (pt, en, target) in formats::menu_targets(family) {
                 let label = if crate::lang::is_pt() { pt } else { en };
                 write_command(&key, label, &command(&exe, target))?;
             }
+            write_update(&key, &exe)?;
         }
     }
 
-    write_base(FOLDER_KEY, &exe)?;
+    write_base(FOLDER_KEY, &exe, lang)?;
     for (pt, en, target) in folder_targets() {
         let label = if crate::lang::is_pt() { pt } else { en };
         write_command(FOLDER_KEY, label, &group_command(&exe, target, "%1"))?;
     }
+    write_update(FOLDER_KEY, &exe)?;
 
     // Right click on the empty area of a folder.
-    write_base(BACKGROUND_KEY, &exe)?;
+    write_base(BACKGROUND_KEY, &exe, lang)?;
     for (pt, en, target) in folder_targets() {
         let label = if crate::lang::is_pt() { pt } else { en };
         write_command(BACKGROUND_KEY, label, &group_command(&exe, target, "%V"))?;
     }
+    write_update(BACKGROUND_KEY, &exe)?;
     Ok(())
+}
+
+fn write_update(key: &str, exe: &str) -> Result<()> {
+    write_last_command(
+        key,
+        "zz_update",
+        crate::lang::t("Verificar atualização", "Check for updates"),
+        &update_command(exe),
+    )
+}
+
+fn lang_code() -> &'static str {
+    if crate::lang::is_pt() { "pt" } else { "en" }
+}
+
+/// Rewrites the menu when it points at this exe but was written in another
+/// language (or by a version without the language marker).
+pub fn refresh() {
+    if !is_installed() {
+        return;
+    }
+    if read_string(&verb_key("png"), LANG_VALUE).as_deref() == Some(lang_code()) {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = install(&exe);
+    }
 }
 
 fn folder_targets() -> [(&'static str, &'static str, &'static str); 6] {
@@ -78,12 +112,9 @@ pub fn is_installed() -> bool {
     let Some(installed) = read_string(&key, "Icon") else {
         return false;
     };
-    match std::env::current_exe() {
-        Ok(exe) => std::path::absolute(exe)
-            .map(|exe| installed.eq_ignore_ascii_case(&exe.to_string_lossy()))
-            .unwrap_or(true),
-        Err(_) => true,
-    }
+    std::env::current_exe()
+        .and_then(std::path::absolute)
+        .is_ok_and(|exe| installed.eq_ignore_ascii_case(&exe.to_string_lossy()))
 }
 
 fn families() -> [(Family, &'static [&'static str]); 9] {

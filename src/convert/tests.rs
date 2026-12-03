@@ -102,6 +102,23 @@ fn batch_keeps_every_output() {
 }
 
 #[test]
+fn batch_failure_reports_the_files_that_converted() {
+    let dir = temp("partial");
+    let good = dir.join("good.png");
+    RgbaImage::from_pixel(4, 4, ::image::Rgba([0, 0, 0, 255]))
+        .save(&good)
+        .unwrap();
+    let bad = dir.join("bad.xyz");
+    std::fs::write(&bad, b"x").unwrap();
+
+    let error = run(&options("jpg"), &[good, bad.clone()], &Config::default()).unwrap_err();
+    let text = format!("{error:#}");
+    assert!(text.contains(&bad.display().to_string()));
+    assert!(text.contains("good.jpg"));
+    assert!(dir.join("good.jpg").is_file());
+}
+
+#[test]
 fn folder_to_pdf_and_long_image() {
     let dir = temp("folder");
     for name in ["a.png", "b.png"] {

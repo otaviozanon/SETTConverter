@@ -74,19 +74,54 @@ pub fn run(options: &Options, inputs: &[PathBuf], config: &Config) -> Result<Vec
                     Some(Family::Image | Family::Vector)
                 )
         });
-    if images {
+    let results: Vec<Result<Vec<PathBuf>>> = if images {
         use rayon::prelude::*;
-        let batches: Vec<Vec<PathBuf>> = inputs
+        inputs
             .par_iter()
             .map(|input| one(options, input, config))
-            .collect::<Result<Vec<_>>>()?;
-        return Ok(batches.into_iter().flatten().collect());
+            .collect()
+    } else {
+        let mut results = Vec::new();
+        for input in inputs {
+            let result = one(options, input, config);
+            if let Err(error) = &result
+                && crate::progress::is_cancelled(error)
+            {
+                return result;
+            }
+            results.push(result);
+        }
+        results
+    };
+    collect(inputs, results)
+}
+
+/// One failure no longer hides the files that did convert.
+fn collect(inputs: &[PathBuf], results: Vec<Result<Vec<PathBuf>>>) -> Result<Vec<PathBuf>> {
+    if inputs.len() == 1 {
+        return results.into_iter().next().unwrap_or_else(|| Ok(Vec::new()));
     }
     let mut written = Vec::new();
-    for input in inputs {
-        written.extend(one(options, input, config)?);
+    let mut failed = Vec::new();
+    for (input, result) in inputs.iter().zip(results) {
+        match result {
+            Ok(paths) => written.extend(paths),
+            Err(error) => failed.push(format!("  {}: {error:#}", input.display())),
+        }
     }
-    Ok(written)
+    if failed.is_empty() {
+        return Ok(written);
+    }
+    let mut text = format!("{} {}", failed.len(), t("falharam:", "failed:"));
+    text.push('\n');
+    text.push_str(&failed.join("\n"));
+    if !written.is_empty() {
+        text.push_str(&format!("\n{}", t("pronto:", "done:")));
+        for path in &written {
+            text.push_str(&format!("\n  {}", path.display()));
+        }
+    }
+    bail!("{text}")
 }
 
 fn one(options: &Options, input: &Path, config: &Config) -> Result<Vec<PathBuf>> {
@@ -211,7 +246,7 @@ fn merge_pdfs(options: &Options, inputs: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let stem = if inputs.len() == 1 && inputs[0].is_dir() {
         crate::naming::stem_of(&inputs[0])
     } else {
-        "juntado".to_string()
+        t("juntado", "merged").to_string()
     };
     let out = crate::naming::claim(&dir, &stem, "pdf")?;
     pdf::merge(&pdfs, &out)?;

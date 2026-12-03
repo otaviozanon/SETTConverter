@@ -19,6 +19,9 @@ pub enum Command {
         inputs: Vec<PathBuf>,
     },
     Formats,
+    Update {
+        check: bool,
+    },
     Version,
     Help,
 }
@@ -43,6 +46,17 @@ pub fn parse(args: &[String]) -> Result<Command> {
         "extract" => extract(rest),
         "convert" => convert(rest),
         "formats" => Ok(Command::Formats),
+        "update" => match rest.first().map(String::as_str) {
+            None => Ok(Command::Update { check: false }),
+            Some("--check") => Ok(Command::Update { check: true }),
+            Some(_) => bail!(
+                "{}",
+                t(
+                    "uso: SETTConverter update [--check]",
+                    "usage: SETTConverter update [--check]"
+                )
+            ),
+        },
         "version" | "-V" | "--version" => Ok(Command::Version),
         "-h" | "--help" | "help" => Ok(Command::Help),
         other => bail!("{} {other}", t("comando desconhecido:", "unknown command:")),
@@ -147,6 +161,7 @@ pub fn help() -> String {
          \x20        --width 1600 --dpi 300 --long --sheet\n\
          \x20        --rotate 90 --title TEXTO --author TEXTO --watermark TEXTO\n\n\
          {}: SETTConverter menu install | uninstall\n\
+         {}: SETTConverter update [--check]\n\
          {}: SETTConverter\\Settings\\SETTConverter.toml ({})\n\
          {}: %LOCALAPPDATA%\\SETTConverter\\tools",
         env!("CARGO_PKG_VERSION"),
@@ -156,6 +171,7 @@ pub fn help() -> String {
             "Options: --out DIR --size 1920x1080 --quality 1-100 --strip"
         ),
         t("Menu do Explorer", "Explorer menu"),
+        t("Atualizar", "Update"),
         t("Config", "Config"),
         t(
             "qualidade, PDF, video, audio, pastas e ferramentas",
@@ -233,5 +249,14 @@ mod tests {
             parse(&args(&["version"])).unwrap(),
             Command::Version
         ));
+        assert!(matches!(
+            parse(&args(&["update"])).unwrap(),
+            Command::Update { check: false }
+        ));
+        assert!(matches!(
+            parse(&args(&["update", "--check"])).unwrap(),
+            Command::Update { check: true }
+        ));
+        assert!(parse(&args(&["update", "--nope"])).is_err());
     }
 }

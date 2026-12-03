@@ -28,6 +28,10 @@ pub(super) fn command(exe: &str, target: &str) -> String {
     format!("\"{exe}\" convert --to {target} \"%1\"")
 }
 
+pub(super) fn update_command(exe: &str) -> String {
+    format!("\"{exe}\" update")
+}
+
 /// Folder entry: same options, but `%V` when started from the background.
 pub(super) fn group_command(exe: &str, target: &str, placeholder: &str) -> String {
     if target == "pdf-merge" {
@@ -78,6 +82,10 @@ mod tests {
         assert_eq!(
             command(exe, "extract"),
             r#""C:\tools\SETTConverter.exe" extract "%1""#
+        );
+        assert_eq!(
+            update_command(exe),
+            r#""C:\tools\SETTConverter.exe" update"#
         );
     }
 

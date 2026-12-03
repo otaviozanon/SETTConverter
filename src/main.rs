@@ -13,6 +13,7 @@ mod menu;
 mod naming;
 mod progress;
 mod tools;
+mod update;
 mod win;
 
 use anyhow::Result;
@@ -27,7 +28,11 @@ fn main() {
     let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
     let has_console = attached || unsafe { !GetConsoleWindow().is_null() };
     config::ensure();
+    update::cleanup();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_none_or(|command| command != "menu") {
+        menu::refresh();
+    }
     // Double click without arguments: install the menu instead of doing nothing.
     let result = if args.is_empty() && !has_console {
         menu::dialog::install_by_double_click()
@@ -88,6 +93,7 @@ fn execute(args: &[String]) -> Result<String> {
             report(convert::run(&options, &inputs, &config)?)
         }
         cli::Command::Formats => Ok(cli::formats_help()),
+        cli::Command::Update { check } => update::run(check),
         cli::Command::Version => Ok(format!("SETTConverter {}", env!("CARGO_PKG_VERSION"))),
         cli::Command::Help => Ok(cli::help()),
     }

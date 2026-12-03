@@ -3,8 +3,8 @@
 use anyhow::{Result, bail};
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
-    RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegSetValueExW,
 };
 
 use crate::win::wide;
@@ -13,6 +13,10 @@ pub(super) const ROOT: &str = "SETTConverter";
 pub(super) const FOLDER_KEY: &str = "Software\\Classes\\Directory\\shell\\SETTConverter";
 pub(super) const BACKGROUND_KEY: &str =
     "Software\\Classes\\Directory\\Background\\shell\\SETTConverter";
+/// Language the labels were written in, stored on every base key.
+pub(super) const LANG_VALUE: &str = "SETTLang";
+/// ECF_SEPARATORBEFORE: draws a separator above the entry.
+const SEPARATOR_BEFORE: u32 = 0x20;
 
 pub(super) fn read_string(key: &str, name: &str) -> Option<String> {
     use windows_sys::Win32::System::Registry::{REG_SZ, RegQueryValueExW};
@@ -57,9 +61,10 @@ pub(super) fn read_string(key: &str, name: &str) -> Option<String> {
     }
 }
 
-pub(super) fn write_base(key: &str, exe: &str) -> Result<()> {
+pub(super) fn write_base(key: &str, exe: &str, lang: &str) -> Result<()> {
     set_string(key, "MUIVerb", ROOT)?;
     set_string(key, "Icon", exe)?;
+    set_string(key, LANG_VALUE, lang)?;
     // An empty SubCommands turns the entry into a cascading menu with its own "shell" subkey.
     set_string(key, "SubCommands", "")
 }
@@ -70,10 +75,28 @@ pub(super) fn write_command(key: &str, label: &str, command: &str) -> Result<()>
     set_string(&format!("{child}\\command"), "", command)
 }
 
+/// Last entry of the submenu: subkeys sort by name, the label comes from MUIVerb.
+pub(super) fn write_last_command(key: &str, name: &str, label: &str, command: &str) -> Result<()> {
+    let child = format!("{key}\\shell\\{name}");
+    set_string(&child, "MUIVerb", label)?;
+    set_value(
+        &child,
+        "CommandFlags",
+        REG_DWORD,
+        &SEPARATOR_BEFORE.to_le_bytes(),
+    )?;
+    set_string(&format!("{child}\\command"), "", command)
+}
+
 fn set_string(key: &str, name: &str, value: &str) -> Result<()> {
+    let value_w = wide(value);
+    let bytes: Vec<u8> = value_w.iter().flat_map(|unit| unit.to_le_bytes()).collect();
+    set_value(key, name, REG_SZ, &bytes)
+}
+
+fn set_value(key: &str, name: &str, kind: u32, data: &[u8]) -> Result<()> {
     let key_w = wide(key);
     let name_w = wide(name);
-    let value_w = wide(value);
     unsafe {
         let mut handle: HKEY = std::ptr::null_mut();
         let status = RegCreateKeyExW(
@@ -94,9 +117,9 @@ fn set_string(key: &str, name: &str, value: &str) -> Result<()> {
             handle,
             name_w.as_ptr(),
             0,
-            REG_SZ,
-            value_w.as_ptr() as *const u8,
-            (value_w.len() * 2) as u32,
+            kind,
+            data.as_ptr(),
+            data.len() as u32,
         );
         RegCloseKey(handle);
         if status != ERROR_SUCCESS {

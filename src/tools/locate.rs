@@ -25,7 +25,7 @@ fn find(configured: Option<&str>, name: &str, download: bool) -> Result<PathBuf>
         return Ok(path);
     }
     let cached = dir().join(name);
-    if cached.is_file() {
+    if cached.is_file() && (!download || super::up_to_date()) {
         return Ok(cached);
     }
     if !download {
@@ -38,7 +38,13 @@ fn find(configured: Option<&str>, name: &str, download: bool) -> Result<PathBuf>
             )
         );
     }
-    super::ensure()?;
+    // Offline with an older bundle: keep using it instead of failing.
+    if let Err(error) = super::ensure() {
+        if cached.is_file() {
+            return Ok(cached);
+        }
+        return Err(error);
+    }
     if cached.is_file() {
         Ok(cached)
     } else {

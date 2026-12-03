@@ -10,28 +10,20 @@ use crate::win::CREATE_NO_WINDOW;
 
 pub const TOOLS_FILE: &str = "tools-win64.zip";
 
-fn tool_urls() -> [String; 2] {
-    let repo = env!("CARGO_PKG_REPOSITORY");
-    [
-        // Versioned first: an old exe never installs a newer, incompatible bundle.
-        format!(
-            "{repo}/releases/download/v{}/{TOOLS_FILE}",
-            env!("CARGO_PKG_VERSION")
-        ),
-        format!("{repo}/releases/latest/download/{TOOLS_FILE}"),
-    ]
+/// Versioned only: an old exe never installs a newer, incompatible bundle.
+fn tool_url() -> String {
+    format!(
+        "{}/releases/download/v{}/{TOOLS_FILE}",
+        env!("CARGO_PKG_REPOSITORY"),
+        env!("CARGO_PKG_VERSION")
+    )
 }
 
 /// Downloads the tools bundle, checking it against the published SHA-256.
 pub fn bundle(out: &Path) -> Result<()> {
-    let mut last: Option<anyhow::Error> = None;
-    for url in tool_urls() {
-        match download(&url, out).and_then(|()| verify_hash(out, &url)) {
-            Ok(()) => return Ok(()),
-            Err(error) => last = Some(error),
-        }
-    }
-    Err(last.unwrap_or_else(|| anyhow::anyhow!("download failed")))
+    let url = tool_url();
+    download(&url, out)?;
+    verify_hash(out, &url)
 }
 
 fn verify_hash(zip: &Path, url: &str) -> Result<()> {
@@ -53,7 +45,7 @@ fn verify_hash(zip: &Path, url: &str) -> Result<()> {
     Ok(())
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
+pub fn sha256_file(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
@@ -72,7 +64,7 @@ fn sha256_file(path: &Path) -> Result<String> {
         .collect())
 }
 
-fn fetch_text(url: &str) -> Result<String> {
+pub fn fetch_text(url: &str) -> Result<String> {
     let output = std::process::Command::new("curl.exe")
         .args(["-L", "--fail", "--silent", "--show-error"])
         .arg(url)
@@ -112,7 +104,7 @@ fn fetch_text(url: &str) -> Result<String> {
     }
 }
 
-fn download(url: &str, out: &Path) -> Result<()> {
+pub fn download(url: &str, out: &Path) -> Result<()> {
     let curl = std::process::Command::new("curl.exe")
         .args(["-L", "--fail", "--silent", "--show-error", "--output"])
         .arg(out)

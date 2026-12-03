@@ -1,6 +1,6 @@
 // Long conversions: marquee dialog with Cancel, only when there is no console.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Output, Stdio};
@@ -17,6 +17,22 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK, SendMessageW};
 
 use crate::lang::t;
 use crate::win::{CREATE_NO_WINDOW, task_dialog, wide};
+
+/// Cancel pressed in the dialog: a batch stops instead of starting the next file.
+#[derive(Debug)]
+pub struct Cancelled;
+
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(t("conversão cancelada", "conversion cancelled"))
+    }
+}
+
+impl std::error::Error for Cancelled {}
+
+pub fn is_cancelled(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| cause.is::<Cancelled>())
+}
 
 struct State {
     child: Option<Child>,
@@ -55,7 +71,7 @@ pub fn run(label: &str, command: &mut Command) -> Result<Output> {
     if cancelled {
         let _ = child.kill();
         let _ = child.wait();
-        bail!("{}", t("conversão cancelada", "conversion cancelled"));
+        return Err(Cancelled.into());
     }
     let status = child
         .wait()
@@ -140,7 +156,7 @@ where
     if cancelled {
         cancel.store(true, Ordering::Relaxed);
         let _ = handle.join();
-        bail!("{}", t("conversão cancelada", "conversion cancelled"));
+        return Err(Cancelled.into());
     }
     let result = receiver.recv().unwrap_or_else(|_| {
         Err(anyhow::anyhow!(
