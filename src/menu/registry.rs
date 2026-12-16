@@ -15,6 +15,9 @@ pub(super) const BACKGROUND_KEY: &str =
     "Software\\Classes\\Directory\\Background\\shell\\SETTConverter";
 /// Language the labels were written in, stored on every base key.
 pub(super) const LANG_VALUE: &str = "SETTLang";
+/// Points Explorer at this verb's `shell` subkey; Windows 11 25H2 no longer
+/// builds the cascade from an empty `SubCommands` value.
+pub(super) const EXTENDED_VALUE: &str = "ExtendedSubCommandsKey";
 /// ECF_SEPARATORBEFORE: draws a separator above the entry.
 const SEPARATOR_BEFORE: u32 = 0x20;
 
@@ -65,8 +68,12 @@ pub(super) fn write_base(key: &str, exe: &str, lang: &str) -> Result<()> {
     set_string(key, "MUIVerb", ROOT)?;
     set_string(key, "Icon", exe)?;
     set_string(key, LANG_VALUE, lang)?;
-    // An empty SubCommands turns the entry into a cascading menu with its own "shell" subkey.
-    set_string(key, "SubCommands", "")
+    set_string(key, EXTENDED_VALUE, extended_path(key))
+}
+
+/// HKCR merges HKCU\Software\Classes, so the path is relative to that root.
+fn extended_path(key: &str) -> &str {
+    key.strip_prefix("Software\\Classes\\").unwrap_or(key)
 }
 
 pub(super) fn write_command(key: &str, label: &str, command: &str) -> Result<()> {
@@ -133,5 +140,23 @@ pub(super) fn delete_tree(key: &str) {
     let key_w = wide(key);
     unsafe {
         RegDeleteTreeW(HKEY_CURRENT_USER, key_w.as_ptr());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extended_path_is_relative_to_classes() {
+        assert_eq!(
+            extended_path("Software\\Classes\\SystemFileAssociations\\.png\\shell\\SETTConverter"),
+            "SystemFileAssociations\\.png\\shell\\SETTConverter"
+        );
+        assert_eq!(extended_path(FOLDER_KEY), "Directory\\shell\\SETTConverter");
+        assert_eq!(
+            extended_path(BACKGROUND_KEY),
+            "Directory\\Background\\shell\\SETTConverter"
+        );
     }
 }

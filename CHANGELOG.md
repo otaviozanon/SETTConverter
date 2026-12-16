@@ -10,6 +10,9 @@
   for the bundle was removed.
 - Batch conversions keep going after a failure and report both failures and written files.
   Cancel stops the batch.
+- Explorer menu cascades use `ExtendedSubCommandsKey`; the empty `SubCommands` value is
+  no longer honored on Windows 11 25H2, which made clicks fall back to opening the file.
+  Existing installs rewrite the menu on the first run of the new version.
 - The menu is rewritten when the Windows display language changes; installing it again
   removes labels left from another language.
 - `is_installed` no longer reports "installed" when the exe path cannot be read.

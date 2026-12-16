@@ -10,8 +10,8 @@ use crate::formats::{self, Family};
 
 use commands::{command, group_command, update_command};
 use registry::{
-    BACKGROUND_KEY, FOLDER_KEY, LANG_VALUE, ROOT, delete_tree, read_string, write_base,
-    write_command, write_last_command,
+    BACKGROUND_KEY, EXTENDED_VALUE, FOLDER_KEY, LANG_VALUE, ROOT, delete_tree, read_string,
+    write_base, write_command, write_last_command,
 };
 
 pub fn install(exe: &Path) -> Result<()> {
@@ -73,7 +73,9 @@ pub fn refresh() {
     if !is_installed() {
         return;
     }
-    if read_string(&verb_key("png"), LANG_VALUE).as_deref() == Some(lang_code()) {
+    if read_string(&verb_key("png"), LANG_VALUE).as_deref() == Some(lang_code())
+        && read_string(&verb_key("png"), EXTENDED_VALUE).is_some()
+    {
         return;
     }
     if let Ok(exe) = std::env::current_exe() {
