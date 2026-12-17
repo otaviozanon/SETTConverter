@@ -66,7 +66,16 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 
 pub fn fetch_text(url: &str) -> Result<String> {
     let output = std::process::Command::new("curl.exe")
-        .args(["-L", "--fail", "--silent", "--show-error"])
+        .args([
+            "-L",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "30",
+        ])
         .arg(url)
         .creation_flags(CREATE_NO_WINDOW)
         .output();
@@ -81,7 +90,7 @@ pub fn fetch_text(url: &str) -> Result<String> {
         ),
         Err(_) => {
             let script = format!(
-                "(Invoke-WebRequest -UseBasicParsing -Uri '{}').Content",
+                "(Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri '{}').Content",
                 url.replace('\'', "''")
             );
             let result = std::process::Command::new("powershell.exe")
@@ -106,7 +115,17 @@ pub fn fetch_text(url: &str) -> Result<String> {
 
 pub fn download(url: &str, out: &Path) -> Result<()> {
     let curl = std::process::Command::new("curl.exe")
-        .args(["-L", "--fail", "--silent", "--show-error", "--output"])
+        .args([
+            "-L",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "600",
+            "--output",
+        ])
         .arg(out)
         .arg(url)
         .creation_flags(CREATE_NO_WINDOW)
@@ -122,7 +141,7 @@ pub fn download(url: &str, out: &Path) -> Result<()> {
         Err(_) => {}
     }
     let script = format!(
-        "Invoke-WebRequest -UseBasicParsing -Uri '{}' -OutFile '{}'",
+        "Invoke-WebRequest -UseBasicParsing -TimeoutSec 600 -Uri '{}' -OutFile '{}'",
         url.replace('\'', "''"),
         out.display().to_string().replace('\'', "''")
     );
